@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>管理者ページ｜折伏成果 集計</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="inner">
+      <h1 class="app-title">折伏成果 集計<small>管理者ページ</small></h1>
+      <div class="spacer"></div>
+      <div class="month-nav">
+        <button class="btn btn-sm" id="m-prev" aria-label="前の月">‹</button>
+        <input type="month" id="m-pick" class="input" style="min-height:32px;padding:3px 8px;width:170px">
+        <button class="btn btn-sm" id="m-next" aria-label="次の月">›</button>
+      </div>
+      <button class="btn btn-sm btn-ghost" id="logout">ログアウト</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card card-pad">
+      <div class="toolbar" style="margin-bottom:10px">
+        <h2 class="section-title" style="margin:0">絞り込み</h2>
+        <div class="spacer"></div>
+        <button class="btn btn-sm filter-toggle" id="filter-toggle">表示／非表示</button>
+      </div>
+      <div class="filters collapsed" id="filters">
+        <div class="filter-row">
+          <div class="filter-label">支区</div>
+          <div class="chips" id="f-shiku"></div>
+          <div class="chip-actions"><button class="btn btn-sm" data-all="f-shiku">全選択</button><button class="btn btn-sm" data-none="f-shiku">解除</button></div>
+        </div>
+        <div class="filter-row">
+          <div class="filter-label">項目</div>
+          <div class="chips" id="f-cat"></div>
+          <div class="chip-actions">
+            <button class="btn btn-sm" data-all="f-cat">全</button>
+            <button class="btn btn-sm" data-prefix="A">A</button>
+            <button class="btn btn-sm" data-prefix="B">B</button>
+            <button class="btn btn-sm" data-prefix="C">C</button>
+          </div>
+        </div>
+        <div class="filter-row">
+          <div class="filter-label">区分</div>
+          <div class="chips" id="f-group"></div>
+          <div class="chip-actions"><button class="btn btn-sm" data-all="f-group">全選択</button><button class="btn btn-sm" data-none="f-group">解除</button></div>
+        </div>
+      </div>
+    </section>
+
+    <div id="content"><div class="loading">読み込み中…</div></div>
+  </main>
+
+  <div id="pdf-stage"></div>
+
+  <script src="vendor/chart.umd.min.js"></script>
+  <script src="vendor/html2canvas.min.js"></script>
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/pdf.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>折伏成果 報告入力</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="input-page">
+  <header class="app-header">
+    <div class="inner">
+      <h1 class="app-title">折伏成果 報告入力<small>支区ごとの人数・世帯数を入力してください</small></h1>
+    </div>
+  </header>
+
+  <main id="form-view">
+    <section class="card card-pad">
+      <div class="grid-basic">
+        <div class="field">
+          <label for="month">対象月<span class="req">必須</span></label>
+          <select id="month" class="input"></select>
+        </div>
+        <div class="field">
+          <label for="shiku">支区<span class="req">必須</span></label>
+          <input id="shiku" class="input" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="例: 11" list="shiku-list" autocomplete="off">
+          <datalist id="shiku-list"></datalist>
+        </div>
+        <div class="field wide">
+          <label for="reporter">入力者名（任意）</label>
+          <input id="reporter" class="input" maxlength="50" autocomplete="name">
+        </div>
+        <div class="field wide">
+          <label for="note">備考（任意）</label>
+          <input id="note" class="input" maxlength="200">
+        </div>
+      </div>
+    </section>
+
+    <!-- スマホ: 項目ごとのカード -->
+    <div class="cats" id="cats"></div>
+
+    <!-- PC: 報告書と同じ表形式 -->
+    <div class="matrix-wrap card" id="matrix-wrap"></div>
+
+    <p class="admin-link"><a href="login.html">管理者</a></p>
+  </main>
+
+  <main id="done-view" hidden>
+    <div class="card done">
+      <div class="check">✓</div>
+      <h2>送信しました</h2>
+      <p class="muted" id="done-msg"></p>
+      <button class="btn btn-primary" id="again">続けて入力する</button>
+    </div>
+    <p class="admin-link"><a href="login.html">管理者</a></p>
+  </main>
+
+  <div class="submit-bar" id="submit-bar">
+    <div class="inner">
+      <div class="sum"><small>人数合計</small> <b id="grand-people">0</b> 人 <small>／ 世帯 <span id="grand-hh">0</span></small></div>
+      <button class="btn btn-ghost" id="reset" type="button">クリア</button>
+      <button class="btn btn-primary" id="confirm" type="button">確認して送信</button>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">入力内容の確認</h2>
+      <div id="modal-body"></div>
+      <div class="actions">
+        <button class="btn" id="cancel" type="button">修正する</button>
+        <button class="btn btn-primary" id="send" type="button">この内容で送信</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/input.js"></script>
+</body>
+</html>

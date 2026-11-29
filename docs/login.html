@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>管理者ログイン</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="login-wrap">
+    <form class="card card-pad login" id="login-form">
+      <h1>管理者ログイン</h1>
+      <p class="muted" style="margin-top:0">パスワードを入力してください</p>
+      <div class="field">
+        <label for="pw">パスワード</label>
+        <input id="pw" class="input" type="password" autocomplete="current-password" required autofocus>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn btn-primary" style="width:100%" id="btn">ログイン</button>
+      <p style="text-align:center;margin:14px 0 0"><a href="index.html" class="muted">← 入力ページに戻る</a></p>
+    </form>
+  </div>
+  <script src="js/config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    if (sessionStorage.getItem('adminToken')) location.replace('admin.html');
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btn');
+      const err = document.getElementById('err');
+      err.textContent = '';
+      btn.disabled = true;
+      try {
+        const { token } = await U.api('/api/admin/login', {
+          method: 'POST', body: JSON.stringify({ password: document.getElementById('pw').value }),
+        });
+        sessionStorage.setItem('adminToken', token);
+        location.replace('admin.html');
+      } catch (ex) {
+        err.textContent = ex.message;
+        document.getElementById('pw').select();
+      } finally { btn.disabled = false; }
+    });
+  </script>
+</body>
+</html>

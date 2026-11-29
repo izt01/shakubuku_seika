@@ -1,0 +1,19 @@
+{
+  "name": "shakubuku-tally-api",
+  "version": "1.0.0",
+  "description": "折伏成果 人数集計システム API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
