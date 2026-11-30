@@ -12,12 +12,13 @@
     <div class="inner">
       <h1 class="app-title">折伏成果 集計<small>管理者ページ</small></h1>
       <div class="spacer"></div>
-      <div class="month-nav">
-        <button class="btn btn-sm" id="m-prev" aria-label="前の月">‹</button>
-        <input type="month" id="m-pick" class="input" style="min-height:32px;padding:3px 8px;width:170px">
-        <button class="btn btn-sm" id="m-next" aria-label="次の月">›</button>
+      <div class="header-actions">
+        <label class="sr-only" for="period">表示する期間</label>
+        <select id="period" class="input period-select"></select>
+        <button class="btn btn-sm btn-close" id="close-btn">集計</button>
+        <button class="btn btn-sm lock-btn" id="lock-btn"></button>
+        <button class="btn btn-sm btn-ghost" id="logout">ログアウト</button>
       </div>
-      <button class="btn btn-sm btn-ghost" id="logout">ログアウト</button>
     </div>
   </header>
 
@@ -56,6 +57,14 @@
   </main>
 
   <div id="pdf-stage"></div>
+
+  <div class="modal-bg" id="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="actions" id="modal-actions"></div>
+    </div>
+  </div>
 
   <script src="vendor/chart.umd.min.js"></script>
   <script src="vendor/html2canvas.min.js"></script>

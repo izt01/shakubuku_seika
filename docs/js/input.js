@@ -7,9 +7,6 @@
   let state = U.emptyCats();
 
   // ---------- 基本情報 ----------
-  const now = U.ym();
-  const prev = U.shiftMonth(now, -1);
-  $('month').innerHTML = [now, prev].map(m => `<option value="${m}">${U.monthLabel(m)}分</option>`).join('');
   $('shiku-list').innerHTML = C.SHIKU_LIST.map(s => `<option value="${s}">`).join('');
   $('shiku').value = localStorage.getItem('lastShiku') || '';
   $('reporter').value = localStorage.getItem('lastReporter') || '';
@@ -159,7 +156,6 @@
     const t = totals();
     $('modal-body').innerHTML = `
       <dl class="kv">
-        <dt>対象月</dt><dd>${U.monthLabel($('month').value)}分</dd>
         <dt>支区</dt><dd>${U.esc(v.shiku)}支区</dd>
         ${$('reporter').value ? `<dt>入力者</dt><dd>${U.esc($('reporter').value)}</dd>` : ''}
         ${$('note').value ? `<dt>備考</dt><dd>${U.esc($('note').value)}</dd>` : ''}
@@ -179,7 +175,6 @@
     btn.disabled = true; btn.textContent = '送信中…';
     try {
       const payload = {
-        report_month: $('month').value,
         shiku: $('shiku').value.trim(),
         reporter: $('reporter').value.trim(),
         note: $('note').value.trim(),
@@ -189,7 +184,7 @@
       localStorage.setItem('lastShiku', payload.shiku);
       localStorage.setItem('lastReporter', payload.reporter);
       const t = totals();
-      $('done-msg').textContent = `${U.monthLabel(payload.report_month)}分・${payload.shiku}支区：${t.people}人／${t.hh}世帯`;
+      $('done-msg').textContent = `${payload.shiku}支区：${t.people}人／${t.hh}世帯`;
       $('modal').classList.remove('show');
       $('form-view').hidden = true;
       $('submit-bar').hidden = true;

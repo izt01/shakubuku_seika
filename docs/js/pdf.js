@@ -12,6 +12,8 @@
     .sheet .pn { font-family: "Helvetica Neue", Arial, sans-serif; font-size:15px; text-align:right; padding-right:6px; }
   `;
 
+  const DRAFT = '<div style="position:absolute;top:22px;right:40px;border:2px solid #c0392b;color:#c0392b;font:600 13px sans-serif;padding:2px 10px;letter-spacing:.1em">未確定（集計前）</div>';
+
   async function renderToPdf(html, filename) {
     const stage = document.getElementById('pdf-stage');
     stage.innerHTML = `<style>${BASE_CSS}</style>${html}`;
@@ -25,7 +27,7 @@
   }
 
   // ===== sample1: 成果明細表（支区別） =====
-  async function meisai(month, curSubs, prevSubs) {
+  async function meisai(month, curSubs, prevSubs, opts = {}) {
     const r = U.reiwa(month);
     const pm = U.reiwa(U.shiftMonth(month, -1));
     const cur = U.aggregate(curSubs);
@@ -64,7 +66,7 @@
         .m tr.total th { font-size: 16px; font-weight: 600; }
         .m thead tr.h2 th { border-bottom: 2px solid #000; }
       </style>
-      <div class="sheet m">
+      <div class="sheet m">${opts.draft ? DRAFT : ''}
         <h1>R ${r.year} 年 ${r.month} 月度〆報告分　　成果明細表</h1>
         <table>
           <colgroup><col style="width:84px">
@@ -89,11 +91,11 @@
           </tbody>
         </table>
       </div>`;
-    await renderToPdf(html, `成果明細表_${month}.pdf`);
+    await renderToPdf(html, `成果明細表_${month}${opts.draft ? '_未確定' : ''}.pdf`);
   }
 
   // ===== sample2: 折伏成果報告書（区分別） =====
-  async function report(month, subs, shikuFilter) {
+  async function report(month, subs, shikuFilter, opts = {}) {
     const r = U.reiwa(month);
     const agg = U.aggregate(subs);
     const groups = [];
@@ -128,7 +130,7 @@
         .r .bl { border-left: 2px solid #000; }
         .r .pn { font-size: 18px; }
       </style>
-      <div class="sheet r">
+      <div class="sheet r">${opts.draft ? DRAFT : ''}
         <div class="title"><span>折伏成果報告書</span><span>令和 ${r.year} 年 ${r.month} 月度</span></div>
         <div class="target">${U.esc(target)}</div>
         <table>
@@ -146,7 +148,7 @@
           </tbody>
         </table>
       </div>`;
-    await renderToPdf(html, `折伏成果報告書_${month}${shikuFilter && shikuFilter.length ? (shikuFilter.length <= 4 ? '_' + shikuFilter.join('-') + '支区' : '_絞込') : ''}.pdf`);
+    await renderToPdf(html, `折伏成果報告書_${month}${opts.draft ? '_未確定' : ''}${shikuFilter && shikuFilter.length ? (shikuFilter.length <= 4 ? '_' + shikuFilter.join('-') + '支区' : '_絞込') : ''}.pdf`);
   }
 
   window.PDF = { meisai, report };

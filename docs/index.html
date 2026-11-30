@@ -17,15 +17,11 @@
     <section class="card card-pad">
       <div class="grid-basic">
         <div class="field">
-          <label for="month">対象月<span class="req">必須</span></label>
-          <select id="month" class="input"></select>
-        </div>
-        <div class="field">
           <label for="shiku">支区<span class="req">必須</span></label>
           <input id="shiku" class="input" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="例: 11" list="shiku-list" autocomplete="off">
           <datalist id="shiku-list"></datalist>
         </div>
-        <div class="field wide">
+        <div class="field">
           <label for="reporter">入力者名（任意）</label>
           <input id="reporter" class="input" maxlength="50" autocomplete="name">
         </div>

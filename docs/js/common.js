@@ -78,6 +78,8 @@
     const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
     const token = sessionStorage.getItem('adminToken');
     if (token && path.startsWith('/api/admin/')) headers.Authorization = `Bearer ${token}`;
+    const edit = editToken();
+    if (edit && path.startsWith('/api/admin/')) headers['X-Edit-Token'] = edit;
     let res;
     try {
       res = await fetch(C.API_BASE + path, { ...opts, headers });
@@ -93,6 +95,18 @@
     return body;
   }
 
+  // 編集権限トークン（期限切れなら破棄）
+  function editToken() {
+    const t = sessionStorage.getItem('editToken');
+    const exp = Number(sessionStorage.getItem('editExp') || 0);
+    if (t && exp > Date.now()) return t;
+    sessionStorage.removeItem('editToken'); sessionStorage.removeItem('editExp');
+    return null;
+  }
+  function editRemainingMin() {
+    return editToken() ? Math.max(1, Math.ceil((Number(sessionStorage.getItem('editExp')) - Date.now()) / 60000)) : 0;
+  }
+
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
@@ -106,5 +120,5 @@
     el._t = setTimeout(() => { el.className = 'toast'; }, 3200);
   }
 
-  window.U = { catLabel, catShort, ym, shiftMonth, monthLabel, reiwa, emptyRow, emptyCats, rowPeople, aggregate, seika, sortShiku, api, esc, toast };
+  window.U = { catLabel, catShort, ym, shiftMonth, monthLabel, reiwa, emptyRow, emptyCats, rowPeople, aggregate, seika, sortShiku, api, esc, toast, editToken, editRemainingMin };
 })();
