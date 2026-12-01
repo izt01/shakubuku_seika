@@ -247,3 +247,5 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px 16px 120px; }
 .btn-minus { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn-minus:hover { background: #a3301f; }
 .adj-now { margin-top: 10px; min-height: 20px; font-size: 13px; }
+.btn-excel { background: #1d6f42; border-color: #1d6f42; color: #fff; }
+.btn-excel:hover { background: #175a35; }

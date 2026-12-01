@@ -187,10 +187,11 @@
         </div>
         <div class="toolbar">
           <button class="btn btn-primary" id="pdf-meisai">📄 成果明細表 PDF（講中報告用）</button>
-          <button class="btn btn-primary" id="pdf-report">📄 成果報告書 PDF（宗務院提出用）</button>
+          <button class="btn btn-primary" id="pdf-report">📄 成果報告書 PDF（宗務院報告用）</button>
+          <button class="btn btn-excel" id="xlsx">📊 Excel（帳票2種＋明細）</button>
           <button class="btn" id="csv">CSV ダウンロード</button>
         </div>
-        <p class="muted" style="margin:8px 0 0">成果報告書は「支区」の絞り込みが反映されます。項目・区分の絞り込みはPDFには反映されません（帳票は全項目を出力）。</p>
+        <p class="muted" style="margin:8px 0 0">成果報告書・Excelの報告書シート・明細シートは「支区」の絞り込みが反映されます。項目・区分の絞り込みは帳票には反映されません（全項目を出力）。Excelは合計・成果の欄が数式なので、Excel上で数字を直すと合計も変わります。</p>
       </section>
 
       <section class="card card-pad" style="margin-top:12px">
@@ -211,6 +212,10 @@
     $('pdf-meisai').addEventListener('click', () => runPdf(() => PDF.meisai(pdfMonth(), raw.current, raw.previous, { draft: isPending(), compareMonth: raw.compare_month })));
     $('pdf-report').addEventListener('click', () => runPdf(() => PDF.report(pdfMonth(), curSubs, excludedShiku.size ? U.sortShiku(curSubs.map(s => s.shiku)) : null, { draft: isPending() })));
     $('csv').addEventListener('click', () => downloadCsv(curSubs));
+    $('xlsx').addEventListener('click', () => runPdf(() => XLSX_EXPORT.download({
+      month: pdfMonth(), curSubs: raw.current, prevSubs: raw.previous, reportSubs: curSubs,
+      shikuFilter: excludedShiku.size ? U.sortShiku(curSubs.map(s => s.shiku)) : null, draft: isPending(),
+    }), 'Excel'));
     document.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => del(b.dataset.del, b.dataset.label)));
     document.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => openEditDialog(Number(b.dataset.edit))));
     document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => ({ close: openCloseDialog, unlock: openUnlockDialog, reopen: openReopenDialog, adjust: openAdjustDialog }[b.dataset.act])()));
@@ -621,11 +626,11 @@
   }
 
   // ---------- 出力 ----------
-  async function runPdf(fn) {
-    const btns = document.querySelectorAll('#pdf-meisai, #pdf-report');
+  async function runPdf(fn, kind = 'PDF') {
+    const btns = document.querySelectorAll('#pdf-meisai, #pdf-report, #xlsx');
     btns.forEach(b => { b.disabled = true; });
-    U.toast('PDFを作成しています…');
-    try { await fn(); } catch (e) { console.error(e); U.toast('PDFの作成に失敗しました', 'error'); }
+    U.toast(`${kind}を作成しています…`);
+    try { await fn(); } catch (e) { console.error(e); U.toast(`${kind}の作成に失敗しました`, 'error'); }
     finally { btns.forEach(b => { b.disabled = false; }); }
   }
 

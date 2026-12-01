@@ -8,7 +8,7 @@ shakubuku-tally/
 └── docs/      … 画面（HTML/CSS/JS）→ GitHub Pages
     ├── index.html   入力ページ（下部に小さく「管理者」リンク）
     ├── login.html   管理者パスワード入力
-    ├── admin.html   管理者ページ（集計・グラフ・PDF/CSV出力）
+    ├── admin.html   管理者ページ（集計・グラフ・PDF/Excel/CSV出力）
     └── js/config.js ★API の URL・項目・支区一覧の設定
 ```
 
@@ -70,7 +70,7 @@ git push -u origin main
 - グラフ：項目別・区分別・支区別（前月と並べて比較）
 - 集計表（報告書の形式、当月／前月／増減の切り替え）、支区別前月比較表
 - 報告一覧（内訳表示・誤入力の削除）
-- 出力：**成果明細表 PDF**（sample1形式・支区別）、**折伏成果報告書 PDF**（sample2形式・支区の絞り込みを反映）、CSV
+- 出力：**成果明細表 PDF**（sample1形式・支区別）、**折伏成果報告書 PDF**（sample2形式・支区の絞り込みを反映）、**Excel**（成果明細表・成果報告書・報告明細の3シート、合計は数式、A4印刷設定済み）、CSV
 
 ## 集計ルール・設定（`docs/js/config.js`）
 
