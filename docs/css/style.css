@@ -249,3 +249,12 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px 16px 120px; }
 .adj-now { margin-top: 10px; min-height: 20px; font-size: 13px; }
 .btn-excel { background: #1d6f42; border-color: #1d6f42; color: #fff; }
 .btn-excel:hover { background: #175a35; }
+.btn-upload { background: #fff; border-color: #1d6f42; color: #1d6f42; }
+.btn-upload:hover { background: #eef7f1; }
+.file-drop { display: block; border: 2px dashed var(--line-strong); border-radius: 10px; padding: 18px; text-align: center; cursor: pointer; background: #fafaf7; font-weight: 600; color: var(--accent); }
+.file-drop:hover { background: var(--accent-soft); }
+.file-drop input { display: none; }
+.err-list { margin: 6px 0; padding-left: 20px; font-size: 13px; }
+h3.mini { font-size: 14px; margin: 14px 0 6px; }
+.data span.up { color: var(--good); font-weight: 700; }
+.data span.down { color: var(--bad); font-weight: 700; }

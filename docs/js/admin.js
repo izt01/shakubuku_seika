@@ -89,6 +89,8 @@
     }
   });
 
+  let uploads = [];
+
   // ---------- データ取得 ----------
   async function load() {
     $('content').innerHTML = '<div class="loading">読み込み中…</div>';
@@ -96,7 +98,10 @@
       periods = await U.api('/api/admin/periods');
       renderPeriodSelect();
       renderLockBtn();
-      raw = await U.api(`/api/admin/submissions?period=${period}`);
+      [raw, { uploads }] = await Promise.all([
+        U.api(`/api/admin/submissions?period=${period}`),
+        U.api(`/api/admin/uploads?period=${period}`),
+      ]);
       renderShikuChips();
       render();
     } catch (e) {
@@ -183,7 +188,9 @@
 
       <section class="card card-pad" style="margin-top:12px">
         <div class="toolbar" style="margin-bottom:10px">
-          <h2 class="section-title" style="margin:0">出力</h2>
+          <h2 class="section-title" style="margin:0">出力・取り込み</h2>
+          <div class="spacer"></div>
+          <button class="btn btn-upload" data-act="upload">⬆ Excelをアップロード（上書き）${!isPending() && !U.editToken() ? ' 🔒' : ''}</button>
         </div>
         <div class="toolbar">
           <button class="btn btn-primary" id="pdf-meisai">📄 成果明細表 PDF（講中報告用）</button>
@@ -191,8 +198,10 @@
           <button class="btn btn-excel" id="xlsx">📊 Excel（帳票2種＋明細）</button>
           <button class="btn" id="csv">CSV ダウンロード</button>
         </div>
-        <p class="muted" style="margin:8px 0 0">成果報告書・Excelの報告書シート・明細シートは「支区」の絞り込みが反映されます。項目・区分の絞り込みは帳票には反映されません（全項目を出力）。Excelは合計・成果の欄が数式なので、Excel上で数字を直すと合計も変わります。</p>
+        <p class="muted" style="margin:8px 0 0">成果報告書・Excelの報告書シート・明細シートは「支区」の絞り込みが反映されます。項目・区分の絞り込みは帳票には反映されません（全項目を出力）。Excelは合計・成果の欄が数式なので、Excel上で数字を直すと合計も変わります。<br>
+          「アップロード」は、出力したExcelの「報告明細」シートを読み込み、表示中の期間（${isPending() ? '入力中' : U.monthLabel(period) + '分'}）のデータを<b>すべて置き換えます</b>。置き換える前の状態は履歴に残り、元に戻せます。</p>
       </section>
+      ${uploadHistoryHtml()}
 
       <section class="card card-pad" style="margin-top:12px">
         <div class="toolbar" style="margin-bottom:10px">
@@ -218,7 +227,8 @@
     }), 'Excel'));
     document.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => del(b.dataset.del, b.dataset.label)));
     document.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => openEditDialog(Number(b.dataset.edit))));
-    document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => ({ close: openCloseDialog, unlock: openUnlockDialog, reopen: openReopenDialog, adjust: openAdjustDialog }[b.dataset.act])()));
+    document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => ({ close: openCloseDialog, unlock: openUnlockDialog, reopen: openReopenDialog, adjust: openAdjustDialog, upload: openUploadDialog }[b.dataset.act])()));
+    document.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', () => openRestoreDialog(Number(b.dataset.restore))));
   }
 
   function legend() {
@@ -572,6 +582,135 @@
       if (e.status === 400) { U.toast(e.message, 'error'); return; }
       closeModal(); handleError(e);
     }
+  }
+
+  // ---------- Excel アップロード（上書き） ----------
+  const periodName = () => (isPending() ? '入力中（未集計）' : `${U.monthLabel(period)}分（確定済み）`);
+  function totalsOf(subs) {
+    const agg = U.aggregate(subs);
+    let people = 0, hh = 0;
+    C.CATEGORIES.forEach(c => { people += agg.cats[c.key].people; hh += agg.cats[c.key].households; });
+    const by = {};
+    Object.entries(agg.byShiku).forEach(([sh, b]) => {
+      let p = 0, h = 0;
+      C.CATEGORIES.forEach(c => { p += b.cats[c.key].people; h += b.cats[c.key].households; });
+      by[sh] = { people: p, hh: h, count: subs.filter(x => x.shiku === sh).length };
+    });
+    return { count: subs.length, people, hh, by };
+  }
+
+  function openUploadDialog() {
+    if (!isPending() && !U.editToken()) { openUnlockDialog(() => openUploadDialog()); return; }
+    let parsed = null;
+    modal('Excelをアップロード（上書き）', `
+      <div class="notice warn"><b>${periodName()}</b> のデータを、ファイルの内容で<b>すべて置き換えます</b>。<br>
+        今あるデータ（${raw.current.length}件）は削除されますが、置き換える前の状態は履歴に残り、あとから戻せます。</div>
+      <p class="muted" style="margin:10px 0 6px">管理者ページの「📊 Excel」で出力したファイルの<b>「報告明細」シート</b>を読み込みます。合計の列は読み込まずに計算し直します。行を追加するときは、ID欄を空にしてください。</p>
+      <label class="file-drop" id="file-drop">
+        <input type="file" id="up-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <span id="file-label">ここをクリックしてファイルを選ぶ（.xlsx）</span>
+      </label>
+      <div id="up-preview"></div>`,
+      [{ label: 'キャンセル' }, { label: '上書きする', cls: 'btn-minus', onClick: () => doUpload(parsed) }], true);
+    const btn = $('modal-actions').lastChild;
+    btn.disabled = true;
+    $('up-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      $('file-label').textContent = file.name;
+      $('up-preview').innerHTML = '<p class="muted">読み込み中…</p>';
+      btn.disabled = true;
+      try {
+        const r = await UPLOAD.parse(file);
+        r.filename = file.name;
+        const others = [...r.months].filter(m => m !== period);
+        if (others.length) {
+          const lbl = (m) => (m === 'pending' ? '入力中（未集計）' : `${U.monthLabel(m)}分`);
+          r.errors.unshift(`このファイルは「${others.map(lbl).join('・')}」のデータです。表示中の「${periodName()}」には取り込めません（期間を切り替えてからアップロードしてください）`);
+        }
+        if (!r.submissions.length && !r.errors.length) r.errors.push('取り込めるデータがありません');
+        $('up-preview').innerHTML = previewHtml(r);
+        parsed = r.errors.length ? null : r;
+        btn.disabled = !parsed;
+      } catch (err) {
+        console.error(err);
+        $('up-preview').innerHTML = `<div class="notice warn">${U.esc(err.message || 'ファイルを読み込めませんでした')}</div>`;
+      }
+    });
+  }
+
+  function previewHtml(r) {
+    if (r.errors.length) {
+      return `<div class="notice warn"><b>取り込めません（${r.errors.length}件の問題）</b><ul class="err-list">${r.errors.slice(0, 15).map(e => `<li>${U.esc(e)}</li>`).join('')}${r.errors.length > 15 ? `<li>ほか${r.errors.length - 15}件</li>` : ''}</ul>ファイルを直してから、もう一度選んでください。</div>`;
+    }
+    const before = totalsOf(raw.current), after = totalsOf(r.submissions);
+    const d = (a, b) => { const v = b - a; return v ? `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : '−'}${Math.abs(v)}</span>` : '<span class="muted">±0</span>'; };
+    const shikus = U.sortShiku([...Object.keys(before.by), ...Object.keys(after.by)]);
+    const changed = shikus.filter(sh => { const a = before.by[sh] || {}, b = after.by[sh] || {}; return a.people !== b.people || a.hh !== b.hh || a.count !== b.count; });
+    const gone = shikus.filter(sh => before.by[sh] && !after.by[sh]);
+    return `
+      <table class="data" style="margin-top:12px"><thead><tr><th></th><th>今のデータ</th><th>アップロード後</th><th>増減</th></tr></thead><tbody>
+        <tr><th>報告件数</th><td>${before.count}</td><td>${after.count}</td><td>${d(before.count, after.count)}</td></tr>
+        <tr><th>人数合計</th><td>${before.people}</td><td>${after.people}</td><td>${d(before.people, after.people)}</td></tr>
+        <tr><th>世帯数合計</th><td>${before.hh}</td><td>${after.hh}</td><td>${d(before.hh, after.hh)}</td></tr>
+      </tbody></table>
+      ${gone.length ? `<div class="notice warn" style="margin-top:10px">⚠ ファイルに含まれていない支区があります：<b>${gone.map(s => s + '支区').join('・')}</b><br>これらの支区のデータは削除されます（支区で絞り込んで出力したファイルではないか確認してください）。</div>` : ''}
+      ${r.warnings.length ? `<div class="notice" style="margin-top:10px">${r.warnings.slice(0, 5).map(U.esc).join('<br>')}</div>` : ''}
+      <h3 class="mini">変わる支区 <span class="muted">（${changed.length}支区）</span></h3>
+      ${changed.length ? `<div class="table-scroll" style="max-height:220px;overflow:auto"><table class="data"><thead><tr><th>支区</th><th>件数</th><th>人数</th><th>世帯数</th></tr></thead><tbody>
+        ${changed.map(sh => { const a = before.by[sh] || { count: 0, people: 0, hh: 0 }, b = after.by[sh] || { count: 0, people: 0, hh: 0 };
+          return `<tr><th>${U.esc(sh)}支区</th><td>${a.count} → ${b.count}</td><td>${a.people} → ${b.people}（${d(a.people, b.people)}）</td><td>${a.hh} → ${b.hh}（${d(a.hh, b.hh)}）</td></tr>`; }).join('')}
+      </tbody></table></div>` : '<p class="muted">支区ごとの数字に変化はありません。</p>'}`;
+  }
+
+  async function doUpload(parsed) {
+    if (!parsed) return;
+    try {
+      const r = await U.api('/api/admin/upload', { method: 'POST', body: JSON.stringify({ period, filename: parsed.filename, submissions: parsed.submissions }) });
+      closeModal();
+      U.toast(`アップロードしました（${r.before_count}件 → ${r.after_count}件）。元に戻す場合は「アップロード履歴」から`, 'success');
+      load();
+    } catch (e) {
+      if (e.status === 400) { U.toast(e.message, 'error'); return; }
+      closeModal(); handleError(e);
+    }
+  }
+
+  function uploadHistoryHtml() {
+    if (!uploads.length) return '';
+    const latestId = uploads[0].id;
+    return `<section class="card card-pad" style="margin-top:12px">
+      <h2 class="section-title">アップロード履歴 <span class="hint">${periodName()}</span></h2>
+      <div class="subs-list">${uploads.map(u => `
+        <div class="sub-item">
+          <div><div class="main">${u.action === 'restore' ? '↩ 元に戻した' : '⬆ アップロード'}　${u.before_count}件 → ${u.after_count}件
+            ${u.id === latestId ? '<span class="tag plus">最新</span>' : ''}</div>
+            <div class="meta">${fmtTime(u.created_at)}・${U.esc(u.filename || '')}${u.action === 'restore' ? `（履歴 #${u.restored_from} の前の状態に戻した）` : ''}・履歴 #${u.id}</div></div>
+          <button class="btn btn-sm" data-restore="${u.id}">この操作の前に戻す${!isPending() && !U.editToken() ? ' 🔒' : ''}</button>
+        </div>`).join('')}</div>
+      <p class="muted" style="margin:8px 0 0">「この操作の前に戻す」を押すと、その操作をする直前のデータに置き換わります。戻す直前の状態も履歴に残るので、戻したこと自体も取り消せます。</p>
+    </section>`;
+  }
+
+  function openRestoreDialog(id) {
+    if (!isPending() && !U.editToken()) { openUnlockDialog(() => openRestoreDialog(id)); return; }
+    const u = uploads.find(x => x.id === id);
+    if (!u) return;
+    const later = uploads.filter(x => x.id > id).length;
+    modal('アップロード前に戻す', `
+      <p>履歴 #${u.id}（${fmtTime(u.created_at)}・${U.esc(u.filename || '')}）を行う<b>直前の状態（${u.before_count}件）</b>に戻します。</p>
+      <div class="notice warn">今の${periodName()}のデータ（${raw.current.length}件）は置き換えられます。${later ? `この操作のあとに行った${later}回のアップロード・戻す操作の結果や、` : ''}そのあとに入力・編集された報告も消えます。<br>今の状態は新しい履歴として残るので、必要ならまた戻せます。</div>`,
+      [{ label: 'キャンセル' }, { label: '元に戻す', cls: 'btn-minus', onClick: async () => {
+        try {
+          const r = await U.api(`/api/admin/uploads/${id}/restore`, { method: 'POST', body: '{}' });
+          closeModal();
+          U.toast(`元に戻しました（${r.before_count}件 → ${r.after_count}件）`, 'success');
+          load();
+        } catch (e) {
+          if (e.status === 409) { closeModal(); U.toast(e.message, 'error'); return; }
+          closeModal(); handleError(e);
+        }
+      } }]);
   }
 
   // ---------- グラフ ----------

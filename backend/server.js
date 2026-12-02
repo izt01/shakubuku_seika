@@ -64,6 +64,17 @@ async function initDb() {
         after JSONB,
         at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS uploads (
+        id SERIAL PRIMARY KEY,
+        period VARCHAR(7) NOT NULL,             -- 'pending' または 'YYYY-MM'
+        action VARCHAR(10) NOT NULL,            -- upload=Excel取り込み / restore=取り込み前に戻す
+        filename VARCHAR(200) DEFAULT '',
+        restored_from INTEGER,                  -- restore のとき、戻した元の履歴ID
+        before_rows JSONB NOT NULL,             -- 実行前のその期間の全報告（戻すときに使う）
+        before_count INTEGER NOT NULL,
+        after_count INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
 
     // 旧バージョン（入力時に対象月を選ぶ方式）からの移行
@@ -203,7 +214,9 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Edit-Token'],
 }));
-app.use(express.json({ limit: '50kb' }));
+const jsonSmall = express.json({ limit: '50kb' });
+const jsonLarge = express.json({ limit: '5mb' });   // Excel 取り込み用
+app.use((req, res, next) => (req.path === '/api/admin/upload' ? jsonLarge : jsonSmall)(req, res, next));
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 app.get('/api/health', wrap(async (req, res) => {
@@ -444,6 +457,139 @@ app.delete('/api/admin/submissions/:id', requireAdmin, wrap(async (req, res) => 
   await pool.query('DELETE FROM submissions WHERE id = $1', [row.id]);
   await pool.query(`INSERT INTO edit_logs (submission_id, action, before) VALUES ($1, 'delete', $2)`, [row.id, snapshot(row)]);
   res.json({ ok: true });
+}));
+
+// ===== Excel 取り込み（期間のデータを丸ごと置き換え）と、取り込み前に戻す =====
+const MAX_UPLOAD_ROWS = 5000;
+const periodWhere = (period) => (period === 'pending'
+  ? { sql: `status = 'pending'`, params: [] }
+  : { sql: `status = 'closed' AND report_month = $1`, params: [period] });
+
+// 対象期間の確認と権限チェック。確定済みの月なら closing を返す
+async function resolvePeriod(db, period, req) {
+  if (period === 'pending') return { ok: true, closing: null };
+  if (!isValidMonth(period)) return { status: 400, error: '期間の指定が不正です' };
+  const { rows: [closing] } = await db.query('SELECT id, closed_at FROM closings WHERE month = $1', [period]);
+  if (!closing) return { status: 404, error: 'その月は確定されていません' };
+  if (!req.canEdit) return { status: 403, error: LOCKED_MSG, code: 'EDIT_REQUIRED' };
+  return { ok: true, closing };
+}
+
+// 期間のデータを rows で置き換える（実行前の状態を uploads に保存）
+async function replacePeriod(client, { period, closing, rows, action, filename = '', restoredFrom = null }) {
+  const w = periodWhere(period);
+  const { rows: before } = await client.query(
+    `SELECT id, shiku, reporter, note, data, source, created_at, updated_at FROM submissions WHERE ${w.sql} ORDER BY id FOR UPDATE`, w.params);
+  const { rows: [hist] } = await client.query(
+    `INSERT INTO uploads (period, action, filename, restored_from, before_rows, before_count, after_count)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at`,
+    [period, action, String(filename).slice(0, 200), restoredFrom, JSON.stringify(before), before.length, rows.length]);
+  await client.query(`DELETE FROM submissions WHERE ${w.sql}`, w.params);
+  for (const r of rows) {
+    await client.query(
+      `INSERT INTO submissions (status, report_month, closing_id, shiku, reporter, note, data, source, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [closing ? 'closed' : 'pending', closing ? period : null, closing ? closing.id : null,
+        r.shiku, r.reporter || '', r.note || '', r.data, r.source === 'admin' ? 'admin' : 'input', r.created_at || new Date(), r.updated_at || null]);
+  }
+  return { history_id: hist.id, before_count: before.length, after_count: rows.length };
+}
+
+// Excel 取り込み: { period, filename, submissions: [{ shiku, reporter, note, source, created_at, data }] }
+app.post('/api/admin/upload', requireAdmin, wrap(async (req, res) => {
+  const { period, filename = '', submissions } = req.body || {};
+  const target = await resolvePeriod(pool, period, req);
+  if (!target.ok) return res.status(target.status).json({ error: target.error, code: target.code });
+  if (!Array.isArray(submissions) || !submissions.length) return res.status(400).json({ error: '取り込むデータがありません' });
+  if (submissions.length > MAX_UPLOAD_ROWS) return res.status(400).json({ error: `一度に取り込めるのは${MAX_UPLOAD_ROWS}件までです` });
+
+  // 検証・正規化
+  const rows = [];
+  for (let i = 0; i < submissions.length; i++) {
+    const s = submissions[i] || {};
+    const source = s.source === 'admin' ? 'admin' : 'input';
+    try {
+      const b = normalizeBody(s, source === 'admin');
+      const created = s.created_at ? new Date(s.created_at) : new Date();
+      rows.push({ ...b, source, created_at: isNaN(created) ? new Date() : created });
+    } catch (e) {
+      return res.status(400).json({ error: `${i + 1}件目（${s.shiku ?? '?'}支区）：${e.message}` });
+    }
+  }
+  // 支区ごとの合計がマイナスにならないか
+  const totals = {};
+  for (const r of rows) {
+    totals[r.shiku] = totals[r.shiku] || {};
+    for (const c of CATEGORY_KEYS) for (const f of ['households', ...GROUP_KEYS]) {
+      const k = `${c}.${f}`;
+      totals[r.shiku][k] = (totals[r.shiku][k] || 0) + (r.data[c][f] || 0);
+    }
+  }
+  for (const [shiku, t] of Object.entries(totals)) {
+    const neg = Object.entries(t).find(([, v]) => v < 0);
+    if (neg) {
+      const [c] = neg[0].split('.');
+      return res.status(400).json({ error: `${shiku}支区の ${CATEGORY_LABELS[c]} の合計がマイナス（${neg[1]}）になります` });
+    }
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await replacePeriod(client, { period, closing: target.closing, rows, action: 'upload', filename });
+    await client.query('COMMIT');
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}));
+
+// 取り込み履歴（period ごと）
+app.get('/api/admin/uploads', requireAdmin, wrap(async (req, res) => {
+  const period = req.query.period;
+  if (period !== 'pending' && !isValidMonth(period)) return res.status(400).json({ error: '期間の指定が不正です' });
+  const { rows } = await pool.query(
+    `SELECT id, period, action, filename, restored_from, before_count, after_count, created_at
+       FROM uploads WHERE period = $1 ORDER BY id DESC LIMIT 50`, [period]);
+  res.json({ uploads: rows });
+}));
+
+// 取り込み（または復元）の直前の状態に戻す。今の状態も履歴に残すので、戻したこと自体も取り消せる
+app.post('/api/admin/uploads/:id/restore', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'IDが不正です' });
+  const { rows: [h] } = await pool.query('SELECT * FROM uploads WHERE id = $1', [id]);
+  if (!h) return res.status(404).json({ error: '履歴が見つかりません' });
+  const target = await resolvePeriod(pool, h.period, req);
+  if (!target.ok) return res.status(target.status).json({ error: target.error, code: target.code });
+
+  // 取り込みのあとに「集計」や「確定の取り消し」があった場合は、データの範囲が変わっているので戻さない
+  if (h.period === 'pending') {
+    const { rows: [c] } = await pool.query('SELECT COUNT(*)::int AS n FROM closings WHERE closed_at > $1', [h.created_at]);
+    const { rows: [r] } = await pool.query(`SELECT COUNT(*)::int AS n FROM edit_logs WHERE action = 'reopen' AND at > $1`, [h.created_at]);
+    if (c.n || r.n) return res.status(409).json({ error: 'この取り込みのあとに「集計」または「確定の取り消し」が行われたため、戻せません' });
+  } else if (new Date(target.closing.closed_at) > new Date(h.created_at)) {
+    return res.status(409).json({ error: 'この取り込みのあとに、この月の確定がやり直されたため、戻せません' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await replacePeriod(client, {
+      period: h.period, closing: target.closing, rows: h.before_rows, action: 'restore',
+      filename: h.filename, restoredFrom: h.id,
+    });
+    await client.query('COMMIT');
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }));
 
 // 編集履歴
