@@ -100,7 +100,11 @@
       renderLockBtn();
       [raw, { uploads }] = await Promise.all([
         U.api(`/api/admin/submissions?period=${period}`),
-        U.api(`/api/admin/uploads?period=${period}`),
+        // API が古いバージョンのままでも画面全体は表示できるようにする
+        U.api(`/api/admin/uploads?period=${period}`).catch((e) => {
+          if (e.status === 404) { console.warn('アップロード履歴のAPIがありません。backend を更新してください'); return { uploads: [] }; }
+          throw e;
+        }),
       ]);
       renderShikuChips();
       render();
