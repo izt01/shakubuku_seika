@@ -197,7 +197,7 @@
           <button class="btn btn-upload" data-act="upload">⬆ Excelをアップロード（上書き）${!isPending() && !U.editToken() ? ' 🔒' : ''}</button>
         </div>
         <div class="toolbar">
-          <button class="btn btn-primary" id="pdf-meisai">📄 成果明細表 PDF（講中報告用）</button>
+          <button class="btn btn-primary" id="pdf-meisai">📄 成果報告表 PDF（講中報告用）</button>
           <button class="btn btn-primary" id="pdf-report">📄 成果報告書 PDF（宗務院報告用）</button>
           <button class="btn btn-excel" id="xlsx">📊 Excel（帳票2種＋明細）</button>
           <button class="btn" id="csv">CSV ダウンロード</button>
