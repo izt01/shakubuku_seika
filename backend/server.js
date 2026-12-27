@@ -6,11 +6,10 @@ const { Pool } = require('pg');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const EDIT_PASSWORD = process.env.EDIT_PASSWORD || '';      // 確定済みデータの編集権限
 const TOKEN_SECRET = process.env.TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 const APP_TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Tokyo';
 const ADMIN_TTL_MS = 12 * 60 * 60 * 1000; // 管理者トークン: 12時間
-const EDIT_TTL_MS = 30 * 60 * 1000;       // 編集権限トークン: 30分
+const EDIT_TTL_MS = 30 * 60 * 1000;       // 編集モードの有効時間: 30分
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '*').split(',').map(s => s.trim()).filter(Boolean);
 
 if (!process.env.DATABASE_URL) {
@@ -18,8 +17,6 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 if (!ADMIN_PASSWORD) console.warn('⚠ ADMIN_PASSWORD が未設定のため、管理者ログインはできません');
-if (!EDIT_PASSWORD) console.warn('⚠ EDIT_PASSWORD が未設定のため、確定済みデータの編集はできません');
-if (EDIT_PASSWORD && EDIT_PASSWORD === ADMIN_PASSWORD) console.warn('⚠ EDIT_PASSWORD が ADMIN_PASSWORD と同じです。別のパスワードにしてください');
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -204,7 +201,7 @@ function rateLimited(key) {
   return rec.count > 10;
 }
 
-const LOCKED_MSG = '確定済みのデータです。変更するには編集権限のパスワードを入力してください';
+const LOCKED_MSG = '確定済みのデータです。変更するには「編集モード」を有効にしてください';
 
 // ---- アプリ ----
 const app = express();
@@ -246,12 +243,8 @@ app.post('/api/admin/login', (req, res) => {
   res.json({ token: t.token, expires_at: t.exp });
 });
 
-// 編集権限の解除（管理者ログイン中のみ）
+// 編集モードを有効にする（管理者ログイン中なら、パスワードなしで30分間）
 app.post('/api/admin/unlock', requireAdmin, (req, res) => {
-  if (rateLimited(`unlock:${req.ip}`)) return res.status(429).json({ error: '試行回数が多すぎます。しばらくしてから再度お試しください' });
-  const pw = String((req.body || {}).password || '');
-  if (!EDIT_PASSWORD || !safeEqual(pw, EDIT_PASSWORD)) return res.status(401).json({ error: '編集権限のパスワードが違います' });
-  attempts.delete(`unlock:${req.ip}`);
   const t = issueToken('edit', EDIT_TTL_MS);
   res.json({ token: t.token, expires_at: t.exp });
 });
@@ -302,7 +295,7 @@ app.get('/api/admin/submissions', requireAdmin, wrap(async (req, res) => {
 }));
 
 // 「集計」: 未集計の報告を前月分として確定し、未集計をリセット
-//  - 前月分が確定済みの場合は、編集権限があり append=true のときだけ追加で確定できる
+//  - 前月分が確定済みの場合は、編集モードがあり append=true のときだけ追加で確定できる
 app.post('/api/admin/close', requireAdmin, wrap(async (req, res) => {
   const target = closeTargetMonth();
   const append = !!(req.body || {}).append;
@@ -346,7 +339,7 @@ app.post('/api/admin/close', requireAdmin, wrap(async (req, res) => {
   }
 }));
 
-// 確定の取り消し（編集権限が必要）: 該当月の報告を未集計に戻す
+// 確定の取り消し（編集モードが必要）: 該当月の報告を未集計に戻す
 app.post('/api/admin/closings/:month/reopen', requireAdmin, wrap(async (req, res) => {
   if (!req.canEdit) return res.status(403).json({ error: LOCKED_MSG, code: 'EDIT_REQUIRED' });
   const month = req.params.month;
@@ -402,7 +395,7 @@ async function loadForChange(id, req, res) {
 const snapshot = (r) => ({ shiku: r.shiku, reporter: r.reporter, note: r.note, data: r.data, status: r.status, report_month: r.report_month });
 
 // 管理者による数値の入力（増加・減少）
-//  period=pending → 入力中に追加 / period=YYYY-MM → 確定済みの月に追加（編集権限が必要）
+//  period=pending → 入力中に追加 / period=YYYY-MM → 確定済みの月に追加（編集モードが必要）
 app.post('/api/admin/submissions', requireAdmin, wrap(async (req, res) => {
   const period = (req.body || {}).period;
   let b;
@@ -427,7 +420,7 @@ app.post('/api/admin/submissions', requireAdmin, wrap(async (req, res) => {
   res.status(201).json({ ok: true, id: row.id });
 }));
 
-// 報告の編集（未集計=管理者 / 確定済み=編集権限）
+// 報告の編集（未集計=管理者 / 確定済み=編集モード）
 app.put('/api/admin/submissions/:id', requireAdmin, wrap(async (req, res) => {
   const row = await loadForChange(Number(req.params.id), req, res);
   if (!row) return;
@@ -446,7 +439,7 @@ app.put('/api/admin/submissions/:id', requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// 報告の削除（未集計=管理者 / 確定済み=編集権限）
+// 報告の削除（未集計=管理者 / 確定済み=編集モード）
 app.delete('/api/admin/submissions/:id', requireAdmin, wrap(async (req, res) => {
   const row = await loadForChange(Number(req.params.id), req, res);
   if (!row) return;

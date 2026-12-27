@@ -2,6 +2,8 @@
 //  - 「⬆ Excelをアップロード」ボタンの隣に「⬇ アップロード用テンプレート」ボタンを自動で追加します
 //    （admin.js を書き換えなくても動くように、画面の描き直しを監視して追加しています）
 //  - 表示中の期間（入力中／確定済みの月）に合わせた「対象月」で作ります
+//  - その期間に今入っているデータを、支区×項目ごとに合計して入力済みの状態にします
+//    （そのままアップロードしても、今のデータは消えません）
 //  - 支区の行は config.js の TEMPLATE_SHIKU_LIST（なければ 0支区 + SHIKU_LIST）
 (function () {
   const C = window.APP_CONFIG;
@@ -12,17 +14,37 @@
   const HEAD_FILL = fill('FFF0EFEA'), ALT_FILL = fill('FFF6F9FD'), WHITE = fill('FFFFFFFF'), LOCK_FILL = fill('FFF7F6F2'), SUM_FILL = fill('FFEFEDE6');
   const colL = (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 
-  const shikuList = () => (C.TEMPLATE_SHIKU_LIST || ['0', ...C.SHIKU_LIST]).map(String);
+  const baseShikuList = () => (C.TEMPLATE_SHIKU_LIST || ['0', ...C.SHIKU_LIST]).map(String);
+
+  // 今のデータを支区ごとにまとめる → { '11': { cats, reporter, note } }
+  function prefillFrom(subs) {
+    const by = {};
+    subs.forEach(s => {
+      const b = by[s.shiku] || (by[s.shiku] = { cats: U.emptyCats(), reporters: [], notes: [] });
+      C.CATEGORIES.forEach(c => {
+        const src = s.data[c.key] || {};
+        ['households', ...C.GROUPS.map(g => g.key)].forEach(f => { b.cats[c.key][f] += Number(src[f]) || 0; });
+      });
+      if (s.reporter && !b.reporters.includes(s.reporter)) b.reporters.push(s.reporter);
+      if (s.note && !b.notes.includes(s.note)) b.notes.push(s.note);
+    });
+    Object.values(by).forEach(b => {
+      b.reporter = b.reporters.join('・').slice(0, 50);
+      b.note = b.notes.join('／').slice(0, 200);
+    });
+    return by;
+  }
   const catCode = (c) => `${c.code}${c.region ? ' ' + c.region : ''}`;
 
-  function sheetHowTo(wb, periodLabel, monthCell) {
+  function sheetHowTo(wb, periodLabel, monthCell, filled) {
     const ws = wb.addWorksheet('使い方', { views: [{ showGridLines: false }] });
     ws.getColumn(1).width = 120;
     const lines = [
       [`アップロード用テンプレート（${periodLabel}）`, 'title'],
+      [`作成日時：${new Date().toLocaleString('ja-JP')}　／　入力済みのデータ：${filled.count}件（${filled.shiku}支区）`, null],
       ['', null],
       ['使い方', 'h'],
-      ['1. 「報告明細」シートに、支区×項目ごとの人数・世帯数を入力します。', null],
+      ['1. 「報告明細」シートには、作成した時点のデータが支区×項目ごとに合計して入っています。数字を直したり、空欄に入力したりします。', null],
       ['2. 該当がない欄は空欄のままで大丈夫です。全部が空欄の支区は取り込まれません。', null],
       [`3. 管理者ページで「${periodLabel}」を表示し、「⬆ Excelをアップロード（上書き）」からこのファイルを選びます。`, null],
       [`4. 確認画面で件数・人数・世帯数を確かめて「上書きする」を押します。${periodLabel}のデータが、このファイルの内容に丸ごと置き換わります。`, null],
@@ -30,6 +52,8 @@
       ['', null],
       ['入力のルール', 'h'],
       ['・ID：空欄のままにします。同じ支区（入力者・備考・種別も同じ）の行は、1つの報告にまとまります。', null],
+      ['・アップロードすると、同じ支区の報告は1件にまとまります（入力者・備考はつなげて入っています。登録日時はアップロードした日時になります）。', null],
+      ['・このファイルを作ったあとに入力された報告は入っていません。アップロードの確認画面で、件数・人数・世帯数の変化を確かめてください。', null],
       ['・種別：通常は「報告」。マイナスの数（減らす調整）を入れる行だけ「管理者入力」にします。', null],
       [`・対象月：「${monthCell}」のまま変えないでください（違う期間のファイルは取り込めません）。`, null],
       ['・支区：数字だけ（支区外は 0）。行が足りない支区は、行をコピーして支区の番号を変えてください。', null],
@@ -40,7 +64,7 @@
       ['', null],
       ['注意', 'h'],
       ['・見出し行（1行目）とシート名「報告明細」は変えないでください。', null],
-      ['・今のデータを少しだけ直したいときは、このテンプレートではなく「📊 Excel」で出力したファイルを直してアップロードしてください。', null],
+      ['・報告を1件ずつ（入力者・登録日時を残したまま）直したいときは、このテンプレートではなく「📊 Excel」で出力したファイルの「報告明細」シートを直してアップロードしてください。', null],
     ];
     lines.forEach(([t, k], i) => {
       const c = ws.getCell(i + 1, 1);
@@ -50,7 +74,7 @@
     });
   }
 
-  function sheetDetail(wb, monthCell) {
+  function sheetDetail(wb, monthCell, pre) {
     const ws = wb.addWorksheet('報告明細', { views: [{ state: 'frozen', xSplit: 9, ySplit: 1 }] });
     const head = ['ID', '種別', '対象月', '支区', '入力者', '備考', '登録日時', '項目コード', '項目', '世帯数', ...C.GROUPS.map(g => g.name), '人数合計'];
     const widths = [6, 11, 9, 6, 10, 18, 16, 11, 24, 8, ...C.GROUPS.map(() => 7), 9];
@@ -65,12 +89,15 @@
     ws.getRow(1).height = 30;
 
     let r = 2;
-    shikuList().forEach((sh, si) => {
+    const fields = ['households', ...C.GROUPS.map(g => g.key)];
+    U.sortShiku([...baseShikuList(), ...Object.keys(pre)]).forEach((sh, si) => {
+      const p = pre[sh];
       const bg = si % 2 ? ALT_FILL : WHITE;
       C.CATEGORIES.forEach((cat, ci) => {
         const row = ws.getRow(r);
-        const vals = [null, '報告', monthCell, Number(sh), null, null, null, catCode(cat), U.catLabel(cat)];
+        const vals = [null, '報告', monthCell, Number(sh), p ? p.reporter || null : null, p ? p.note || null : null, null, catCode(cat), U.catLabel(cat)];
         vals.forEach((v, i) => { row.getCell(i + 1).value = v; });
+        if (p) fields.forEach((f, j) => { const v = p.cats[cat.key][f]; row.getCell(10 + j).value = v ? v : null; });
         for (let c = 1; c <= sumCol; c++) {
           const cell = row.getCell(c);
           cell.font = { name: FONT, size: c >= 10 ? 11 : 10 };
@@ -82,7 +109,7 @@
         row.getCell(9).fill = LOCK_FILL;
         row.getCell(9).font = { name: FONT, size: 10, color: { argb: 'FF5D5B55' } };
         const s = row.getCell(sumCol);
-        s.value = { formula: `SUM(${g1}${r}:${g2}${r})`, result: 0 };
+        s.value = { formula: `SUM(${g1}${r}:${g2}${r})`, result: p ? U.rowPeople(p.cats[cat.key]) : 0 };
         s.fill = SUM_FILL; s.font = { name: FONT, size: 11, bold: true };
         r++;
       });
@@ -105,7 +132,7 @@
       showErrorMessage: true, errorTitle: '数値', error: '-9999〜9999の整数を入力してください（マイナスは種別「管理者入力」の行だけ）',
     });
     ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' };
-    return { last, vEnd, sumCol };
+    return { last, vEnd, sumCol, shikus: U.sortShiku([...baseShikuList(), ...Object.keys(pre)]) };
   }
 
   function sheetCheck(wb, info) {
@@ -118,7 +145,7 @@
     });
     const e = info.vEnd, S = colL(info.sumCol);
     const shRange = `報告明細!$D$2:$D$${e}`;
-    const list = shikuList();
+    const list = info.shikus;
     list.forEach((sh, i) => {
       const r = i + 2;
       const cells = [Number(sh),
@@ -137,13 +164,16 @@
 
   async function download(period) {
     const pending = period === 'pending';
+    // 表示中の期間の、今のデータを取得
+    const res = await U.api(`/api/admin/submissions?period=${period}`);
+    const pre = prefillFrom(res.current || []);
     const periodLabel = pending ? '入力中（未集計）' : `${U.monthLabel(period)}分（確定済み）`;
     const monthCell = pending ? '未集計' : period;
     const wb = new ExcelJS.Workbook();
     wb.creator = '折伏成果 集計システム';
     wb.calcProperties.fullCalcOnLoad = true;
-    sheetHowTo(wb, periodLabel, monthCell);
-    const info = sheetDetail(wb, monthCell);
+    sheetHowTo(wb, periodLabel, monthCell, { count: (res.current || []).length, shiku: Object.keys(pre).length });
+    const info = sheetDetail(wb, monthCell, pre);
     sheetCheck(wb, info);
     wb.views = [{ activeTab: 1 }];
     const buf = await wb.xlsx.writeBuffer();
@@ -167,11 +197,11 @@
     b.type = 'button';
     b.className = 'btn btn-upload';
     b.textContent = '⬇ アップロード用テンプレート';
-    b.title = '表示中の期間用の、空の記入用Excelをダウンロードします';
+    b.title = '表示中の期間の今のデータが入った、記入用Excelをダウンロードします';
     b.style.marginRight = '6px';
     b.addEventListener('click', async () => {
       b.disabled = true;
-      try { await download(currentPeriod()); U.toast('テンプレートをダウンロードしました', 'success'); }
+      try { await download(currentPeriod()); U.toast('今のデータが入ったテンプレートをダウンロードしました', 'success'); }
       catch (e) { console.error(e); U.toast('テンプレートの作成に失敗しました', 'error'); }
       finally { b.disabled = false; }
     });

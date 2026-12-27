@@ -46,13 +46,13 @@
     const min = U.editRemainingMin();
     const b = $('lock-btn');
     b.classList.toggle('unlocked', !!min);
-    b.textContent = min ? `🔓 編集可（残り${min}分）` : '🔒 編集権限';
-    b.title = min ? 'クリックで編集権限を終了' : '確定済みデータを編集するにはパスワードが必要です';
+    b.textContent = min ? `🔓 編集モード中（残り${min}分）` : '🔒 編集モード';
+    b.title = min ? 'クリックで編集モードを終了' : 'クリックすると30分間、確定済みのデータも変更できます';
   }
   setInterval(() => {
     const before = $('lock-btn').classList.contains('unlocked');
     renderLockBtn();
-    if (before && !U.editToken()) { U.toast('編集権限の有効期限が切れました'); render(); }
+    if (before && !U.editToken()) { U.toast('編集モードの有効期限が切れました'); render(); }
   }, 30000);
 
   // ---------- フィルター ----------
@@ -197,7 +197,7 @@
           <button class="btn btn-upload" data-act="upload">⬆ Excelをアップロード（上書き）${!isPending() && !U.editToken() ? ' 🔒' : ''}</button>
         </div>
         <div class="toolbar">
-          <button class="btn btn-primary" id="pdf-meisai">📄 成果報告表 PDF（講中報告用）</button>
+          <button class="btn btn-primary" id="pdf-meisai">📄 成果明細表 PDF（講中報告用）</button>
           <button class="btn btn-primary" id="pdf-report">📄 成果報告書 PDF（宗務院報告用）</button>
           <button class="btn btn-excel" id="xlsx">📊 Excel（帳票2種＋明細）</button>
           <button class="btn" id="csv">CSV ダウンロード</button>
@@ -302,7 +302,7 @@
     const actions = canChange(s)
       ? `<div class="sub-actions"><button class="btn btn-sm" data-edit="${s.id}">編集</button>
          <button class="btn btn-sm btn-danger" data-del="${s.id}" data-label="${U.esc(s.shiku)}支区 ${when} の報告">削除</button></div>`
-      : '<span class="tag lock" title="編集権限で解除すると変更できます">🔒 確定済み</span>';
+      : '<span class="tag lock" title="編集モードにすると変更できます">🔒 確定済み</span>';
     return `<div class="sub-item">
       <div><div class="main">${U.esc(s.shiku)}支区　${s.source === 'admin' ? `${signed(people)}人／${signed(hh)}世帯 <span class="tag ${people < 0 || hh < 0 ? 'minus' : 'plus'}">管理者入力</span>` : `${people}人／${hh}世帯`} ${s.updated_at ? `<span class="tag edited" title="${fmtTime(s.updated_at)} に編集">編集済み</span>` : ''}</div>
       <div class="meta">${when}${s.reporter ? '・' + U.esc(s.reporter) : ''}${s.note ? '・備考：' + U.esc(s.note) : ''}</div></div>
@@ -338,7 +338,7 @@
     const tm = periods.target_month;
     if (isPending()) {
       const note = periods.target_closed
-        ? `${monthNum(tm)}月分はすでに確定済みです。今「集計」すると、編集権限で${monthNum(tm)}月分に追加できます`
+        ? `${monthNum(tm)}月分はすでに確定済みです。今「集計」すると、編集モードで${monthNum(tm)}月分に追加できます`
         : `「集計」を押すと、この時点の入力が <b>${U.monthLabel(tm)}分</b> として確定し、入力中のデータはリセットされます`;
       return `<div class="banner pending"><div class="grow"><b>入力中（未集計）</b>　${raw.current.length}件<br><span class="muted">${note}</span></div>
         <button class="btn btn-close" data-act="close" ${raw.current.length ? '' : 'disabled'}>集計する</button></div>`;
@@ -347,8 +347,8 @@
     const closedAt = raw.closing ? `${fmtTime(raw.closing.closed_at)} に集計` : '';
     return `<div class="banner closed ${unlocked ? 'unlocked' : ''}"><div class="grow">
         <b>${unlocked ? '🔓' : '🔒'} ${U.monthLabel(period)}分　確定済み</b>　<span class="muted">${closedAt}</span><br>
-        <span class="muted">${unlocked ? '編集権限が有効です。編集・削除・確定の取り消しができます' : '確定済みのデータは変更できません。変更が必要な場合は編集権限を有効にしてください'}</span></div>
-        ${unlocked ? '<button class="btn btn-sm btn-danger" data-act="reopen">確定を取り消す</button>' : '<button class="btn btn-sm" data-act="unlock">🔒 編集権限を有効にする</button>'}
+        <span class="muted">${unlocked ? '編集モードが有効です。編集・削除・確定の取り消しができます' : '確定済みのデータは変更できません。変更が必要な場合は編集モードを有効にしてください'}</span></div>
+        ${unlocked ? '<button class="btn btn-sm btn-danger" data-act="reopen">確定を取り消す</button>' : '<button class="btn btn-sm" data-act="unlock">🔒 編集モードにする</button>'}
       </div>`;
   }
 
@@ -385,19 +385,19 @@
       modal('集計（確定）', `
         <p class="big-month">${U.monthLabel(tm)}分として確定</p>
         <p>入力中（未集計）の <b>${n}件</b> を <b>${U.monthLabel(tm)}分</b> として保存し、入力中のデータをリセットします。</p>
-        <div class="notice">集計した日の前月分として保存されます（例：12/1に集計 → 11月分）。<br>確定したデータは、編集権限がないと変更できません。</div>`,
+        <div class="notice">集計した日の前月分として保存されます（例：12/1に集計 → 11月分）。<br>確定したデータは、編集モードにしないと変更できません。</div>`,
         [{ label: 'キャンセル' }, { label: `${monthNum(tm)}月分として確定する`, cls: 'btn-close', onClick: () => doClose(false) }]);
       return;
     }
-    // 前月分がすでに確定済み → 追加確定（編集権限が必要）
+    // 前月分がすでに確定済み → 追加確定（編集モードが必要）
     const unlocked = !!U.editToken();
     modal('集計（追加で確定）', `
       <p><b>${U.monthLabel(tm)}分はすでに確定済み</b>です。</p>
-      <p>入力中の <b>${n}件</b> を ${U.monthLabel(tm)}分に<b>追加</b>して確定できます（確定済みデータの変更になるため編集権限が必要です）。</p>
+      <p>入力中の <b>${n}件</b> を ${U.monthLabel(tm)}分に<b>追加</b>して確定できます（確定済みデータの変更になるため編集モードが必要です）。</p>
       <div class="notice warn">翌月分として残したい場合は、来月の集計まで待ってください。</div>`,
       unlocked
         ? [{ label: 'キャンセル' }, { label: `${monthNum(tm)}月分に追加する`, cls: 'btn-close', onClick: () => doClose(true) }]
-        : [{ label: 'キャンセル' }, { label: '編集権限を有効にする', cls: 'btn-primary', onClick: () => openUnlockDialog(() => openCloseDialog()) }]);
+        : [{ label: 'キャンセル' }, { label: '編集モードにする', cls: 'btn-primary', onClick: () => openUnlockDialog(() => openCloseDialog()) }]);
   }
 
   async function doClose(append) {
@@ -412,34 +412,22 @@
     }
   }
 
-  // ---------- 編集権限 ----------
-  function openUnlockDialog(after) {
-    modal('編集権限', `
-      <p class="muted" style="margin-top:0">確定済みデータを編集するための特別パスワードを入力してください。有効時間は30分です。</p>
-      <form id="unlock-form" class="field"><label for="edit-pw">編集権限パスワード</label>
-        <input id="edit-pw" class="input" type="password" autocomplete="off" required></form>
-      <p class="err" id="unlock-err" role="alert"></p>`,
-      [{ label: 'キャンセル' }, { label: '有効にする', cls: 'btn-primary', onClick: () => doUnlock(after) }]);
-    $('unlock-form').addEventListener('submit', (e) => { e.preventDefault(); doUnlock(after); });
-  }
-  async function doUnlock(after) {
+  // ---------- 編集モード（パスワードなし・30分） ----------
+  async function openUnlockDialog(after) {
     try {
-      const r = await U.api('/api/admin/unlock', { method: 'POST', body: JSON.stringify({ password: $('edit-pw').value }) });
+      const r = await U.api('/api/admin/unlock', { method: 'POST', body: '{}' });
       sessionStorage.setItem('editToken', r.token);
       sessionStorage.setItem('editExp', String(r.expires_at));
       closeModal();
-      U.toast('編集権限を有効にしました（30分）', 'success');
+      U.toast('編集モードにしました（30分間、確定済みのデータも変更できます）', 'success');
       renderLockBtn(); render();
       if (typeof after === 'function') after();
-    } catch (e) {
-      if (e.status === 401 && !/再ログイン/.test(e.message)) { $('unlock-err').textContent = e.message; $('edit-pw').select(); return; }
-      closeModal(); handleError(e);
-    }
+    } catch (e) { closeModal(); handleError(e); }
   }
   function lockEdit() {
     sessionStorage.removeItem('editToken'); sessionStorage.removeItem('editExp');
     renderLockBtn(); render();
-    U.toast('編集権限を終了しました');
+    U.toast('編集モードを終了しました');
   }
 
   // ---------- 確定の取り消し ----------
