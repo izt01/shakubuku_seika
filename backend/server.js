@@ -216,6 +216,49 @@ const jsonLarge = express.json({ limit: '5mb' });   // Excel 取り込み用
 app.use((req, res, next) => (req.path === '/api/admin/upload' ? jsonLarge : jsonSmall)(req, res, next));
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+// ===== 入力ページ用の公開情報（ログイン不要・名前や備考は返さない） =====
+function nextMonth(m) {
+  let [y, mo] = m.split('-').map(Number);
+  mo += 1;
+  if (mo === 13) { mo = 1; y += 1; }
+  return `${y}-${String(mo).padStart(2, '0')}`;
+}
+// 今の入力が加算される月 = 直近に確定した月の翌月（確定がまだなければ、今日の属する月）
+async function currentPeriodInfo() {
+  const { rows: [last] } = await pool.query('SELECT month, closed_at FROM closings ORDER BY month DESC LIMIT 1');
+  return {
+    month: last ? nextMonth(last.month.trim()) : currentYm(),
+    since: last ? last.closed_at : null,          // この時刻以降の入力が対象（前回の集計日時）
+    last_closed_month: last ? last.month.trim() : null,
+  };
+}
+
+app.get('/api/public/status', wrap(async (req, res) => {
+  const period = await currentPeriodInfo();
+  const out = { period };
+  const raw = String(req.query.shiku ?? '').trim();
+  if (raw) {
+    if (!/^\d{1,6}$/.test(raw)) return res.status(400).json({ error: '支区は数字で指定してください' });
+    const shiku = String(Number(raw));
+    const { rows } = await pool.query(
+      `SELECT data, source, created_at FROM submissions WHERE status = 'pending' AND shiku = $1 ORDER BY created_at`, [shiku]);
+    const fields = ['households', ...GROUP_KEYS];
+    const totals = Object.fromEntries(CATEGORY_KEYS.map(c => [c, Object.fromEntries(fields.map(f => [f, 0]))]));
+    const list = rows.map(r => {
+      let people = 0, households = 0;
+      for (const c of CATEGORY_KEYS) for (const f of fields) {
+        const v = Number(r.data?.[c]?.[f]) || 0;
+        totals[c][f] += v;
+        if (f === 'households') households += v; else people += v;
+      }
+      return { created_at: r.created_at, people, households, admin: r.source === 'admin' };
+    });
+    out.shiku = { shiku, count: rows.length, totals, submissions: list };
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json(out);
+}));
+
 app.get('/api/health', wrap(async (req, res) => {
   await pool.query('SELECT 1');
   res.json({ ok: true });

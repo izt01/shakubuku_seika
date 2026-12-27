@@ -184,7 +184,8 @@
       localStorage.setItem('lastShiku', payload.shiku);
       localStorage.setItem('lastReporter', payload.reporter);
       const t = totals();
-      $('done-msg').textContent = `${payload.shiku}支区：${t.people}人／${t.hh}世帯`;
+      $('done-msg').textContent = `${payload.shiku}支区：${t.people}人／${t.hh}世帯${periodMonth ? `（${U.monthLabel(periodMonth)}分に加算）` : ''}`;
+      loadStatus(payload.shiku, true);
       $('modal').classList.remove('show');
       $('form-view').hidden = true;
       $('submit-bar').hidden = true;
@@ -203,6 +204,84 @@
     $('form-view').hidden = false;
     $('submit-bar').hidden = false;
   });
+
+  // ---------- 集計期間と、支区の入力済みの数 ----------
+  let periodMonth = null;
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmtDate = (iso) => { const d = new Date(iso); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const fmtShort = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+  function renderPeriod(p) {
+    periodMonth = p.month;
+    const [y, m] = p.month.split('-').map(Number);
+    const next = U.shiftMonth(p.month, 1);
+    const from = p.since ? fmtDate(p.since) : `${y}年${m}月1日`;
+    $('period-box').innerHTML = `
+      <div class="period-main">
+        <span class="period-label">現在の集計期間</span>
+        <b class="period-month">${U.monthLabel(p.month)}分</b><span class="period-badge">集計中</span>
+      </div>
+      <div class="period-range">${from} ～ 次回の集計まで（${U.monthLabel(next).replace(/^\d+年/, '')}初めの予定）</div>
+      <div class="period-note">今入力する数は <b>${U.monthLabel(p.month)}分</b> に加算されます。</div>`;
+    $('period-box').hidden = false;
+  }
+
+  function enteredHtml(sh, compact) {
+    const T = sh.totals;
+    let people = 0, hh = 0;
+    const details = [];
+    const rows = C.CATEGORIES.map(c => {
+      const r = T[c.key] || {};
+      const p = U.rowPeople(r);
+      people += p; hh += r.households || 0;
+      if (!p && !r.households) return '';
+      const detail = C.GROUPS.filter(g => r[g.key]).map(g => `${g.name}${r[g.key]}`).join('・');
+      details.push(`<tr><td><span class="code ${codeClass(c)}">${c.code}</span>${c.region ? ` ${c.region}` : ''}</td><td>${detail || '—'}</td></tr>`);
+      return `<tr><td><span class="code ${codeClass(c)}">${c.code}</span> ${c.name}・${c.sub}${c.region ? `（${c.region}）` : ''}</td>
+        <td class="n">${p}人</td><td class="n">${r.households || 0}世帯</td></tr>`;
+    }).join('');
+    const detailRows = details.join('');
+    const month = periodMonth ? `${U.monthLabel(periodMonth)}分` : '今の集計期間';
+    if (!sh.count) {
+      return `<h2 class="section-title">${U.esc(sh.shiku)}支区の入力済み <span class="hint">${month}・集計中</span></h2>
+        <p class="muted" style="margin:0">この集計期間に、${U.esc(sh.shiku)}支区の入力はまだありません。</p>`;
+    }
+    const sends = sh.submissions.slice().reverse().map(x =>
+      `<li>${fmtShort(x.created_at)}　${x.admin ? '<span class="tag-admin">管理者による調整</span> ' : ''}${x.people}人・${x.households}世帯</li>`).join('');
+    return `<h2 class="section-title">${U.esc(sh.shiku)}支区の入力済み <span class="hint">${month}・集計中</span></h2>
+      <div class="entered-sum"><b>${people}</b>人 ／ <b>${hh}</b>世帯 <span class="muted">（${sh.count}件の合計）</span></div>
+      <table class="confirm-table entered-table"><thead><tr><th>項目</th><th class="n">人数</th><th class="n">世帯数</th></tr></thead><tbody>${rows}</tbody></table>
+      ${compact ? '' : `<details class="sends"><summary>区分ごとの内訳</summary><table class="confirm-table entered-table"><tbody>${detailRows}</tbody></table></details>
+      <details class="sends"><summary>送信の履歴（${sh.count}件）</summary><ul>${sends}</ul></details>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">これから入力する数は、この合計に<b>足し算</b>されます。すでに送った分を含めて送らないでください。</p>`}`;
+  }
+
+  let statusTimer = null, statusSeq = 0;
+  async function loadStatus(shiku, afterSend = false) {
+    const seq = ++statusSeq;
+    try {
+      const q = /^\d{1,6}$/.test(shiku || '') ? `?shiku=${encodeURIComponent(shiku)}` : '';
+      const r = await U.api(`/api/public/status${q}`);
+      if (seq !== statusSeq) return;              // 古い応答は捨てる
+      renderPeriod(r.period);
+      if (r.shiku) {
+        $('entered').innerHTML = enteredHtml(r.shiku, false);
+        $('entered').hidden = false;
+        if (afterSend) $('done-entered').innerHTML = enteredHtml(r.shiku, true);
+      } else {
+        $('entered').hidden = true;
+      }
+    } catch (e) {
+      // サーバーが古い版などで取得できないときは、表示しないだけにする
+      console.warn('集計期間・入力済みの数を取得できませんでした', e.message);
+    }
+  }
+  $('shiku').addEventListener('input', () => {
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => loadStatus($('shiku').value.trim()), 400);
+  });
+  $('again').addEventListener('click', () => { $('done-entered').innerHTML = ''; loadStatus($('shiku').value.trim()); });
+  loadStatus($('shiku').value.trim());
 
   refreshTotals();
 })();

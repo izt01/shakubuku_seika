@@ -14,6 +14,8 @@
   </header>
 
   <main id="form-view">
+    <section class="period-box" id="period-box" hidden></section>
+
     <section class="card card-pad">
       <div class="grid-basic">
         <div class="field">
@@ -32,6 +34,9 @@
       </div>
     </section>
 
+    <!-- 選んだ支区の、今の集計期間に入力済みの数 -->
+    <section class="card card-pad entered" id="entered" hidden></section>
+
     <!-- スマホ: 項目ごとのカード -->
     <div class="cats" id="cats"></div>
 
@@ -46,6 +51,7 @@
       <div class="check">✓</div>
       <h2>送信しました</h2>
       <p class="muted" id="done-msg"></p>
+      <div id="done-entered" class="done-entered"></div>
       <button class="btn btn-primary" id="again">続けて入力する</button>
     </div>
     <p class="admin-link"><a href="login.html">管理者</a></p>
